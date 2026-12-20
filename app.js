@@ -1,6 +1,7 @@
 /* Framework-free interactions. The HTML remains readable without JavaScript. */
 (() => {
   'use strict';
+  document.documentElement.classList.add('js');
   const app = document.getElementById('app');
   const content = window.ELWGAR_CONTENT;
   const messages = window.ELWGAR_MESSAGES;
@@ -8,12 +9,54 @@
     try { return window[store][action](key, value); } catch { return null; }
   };
   let lang = storage('localStorage', 'getItem', 'elwgar-lang') === 'en' ? 'en' : 'pl';
-  let status = 'idle';
   let consent = storage('localStorage', 'getItem', 'elwgar-consent');
 
+  function setNav(open) {
+    const nav = document.getElementById('site-nav');
+    const toggle = app.querySelector('.nav-toggle');
+    const header = app.querySelector('.header-blend');
+    if (nav) nav.classList.toggle('is-open', open);
+    if (toggle) toggle.setAttribute('aria-expanded', String(open));
+    if (header) header.classList.toggle('nav-open', open);
+  }
+
+  // Applies window.ELWGAR_CONFIG (Google Drive links + optional thumbnails)
+  // to the portfolio tiles. Runs after every render, including language
+  // switches, because updatePage() replaces the whole markup.
+  function hydratePortfolio() {
+    const config = window.ELWGAR_CONFIG;
+    if (!config) return;
+    const label = messages[lang].portfolio.visitDrive;
+    const links = config.driveLinks || [];
+    const photos = config.drivePhotos || [];
+    app.querySelectorAll('[data-drive-cta]').forEach((anchor, index) => {
+      const link = links[index];
+      if (link) {
+        anchor.href = link;
+        anchor.target = '_blank';
+        anchor.rel = 'noopener noreferrer';
+        anchor.textContent = label;
+      }
+      const photo = photos[index];
+      const tile = anchor.closest('.tile');
+      const media = tile && tile.querySelector('.tile-media');
+      if (!photo || !photo.src || !media || media.querySelector('.tile-photo')) return;
+      const img = document.createElement('img');
+      img.className = 'tile-photo';
+      img.src = photo.src;
+      const alt = typeof photo.alt === 'string' ? photo.alt : photo.alt && photo.alt[lang];
+      img.alt = alt || '';
+      img.width = 1200;
+      img.height = 900;
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      media.append(img);
+      const letterBox = media.firstElementChild;
+      if (letterBox) letterBox.hidden = true;
+    });
+  }
+
   function updatePage(nextLang, replace = true) {
-    const form = app.querySelector('form');
-    const fields = form ? Object.fromEntries(new FormData(form)) : {};
     lang = nextLang;
     if (replace) app.innerHTML = content[lang];
     document.documentElement.lang = lang;
@@ -27,34 +70,7 @@
     banner.querySelectorAll('button').forEach((button, index) => {
       button.dataset.consent = index === 0 ? 'accepted' : 'declined';
     });
-    Object.entries(fields).forEach(([key, value]) => {
-      const input = app.querySelector('form').elements.namedItem(key);
-      if (input) input.value = value;
-    });
-    updateForm();
-  }
-
-  function updateForm() {
-    const form = app.querySelector('form');
-    form.querySelectorAll('[data-feedback]').forEach(node => node.remove());
-    const button = form.querySelector('button[type="submit"]');
-    button.hidden = status === 'success';
-    button.disabled = status === 'sending';
-    button.firstChild.textContent = status === 'sending' ? messages[lang].contact.sending : messages[lang].contact.send;
-    if (status !== 'success' && status !== 'error') return;
-    const feedback = document.createElement('div');
-    feedback.dataset.feedback = '';
-    feedback.setAttribute('role', status === 'success' ? 'status' : 'alert');
-    feedback.className = status === 'success' ? 'border-2 border-black bg-black p-5 text-white font-bold uppercase tracking-[0.1em]' : 'font-mono text-xs uppercase tracking-[0.1em]';
-    feedback.textContent = status === 'success' ? `✓ ${messages[lang].contact.success}` : `${messages[lang].contact.error} `;
-    if (status === 'error') {
-      const email = document.createElement('a');
-      email.href = `mailto:${messages[lang].contact.emailAddr}`;
-      email.textContent = messages[lang].contact.emailAddr;
-      email.className = 'underline';
-      feedback.append(email);
-    }
-    form.append(feedback);
+    hydratePortfolio();
   }
 
   async function logVisit() {
@@ -67,6 +83,7 @@
   }
 
   app.addEventListener('click', event => {
+    if (event.target.closest('.site-nav a')) setNav(false);
     const button = event.target.closest('button');
     if (!button) return;
     if (button.dataset.lang) {
@@ -79,23 +96,14 @@
       storage('localStorage', 'setItem', 'elwgar-consent', consent);
       app.querySelector('[role="dialog"]').hidden = true;
       logVisit();
+    } else if (button.classList.contains('nav-toggle')) {
+      const nav = document.getElementById('site-nav');
+      setNav(!!nav && !nav.classList.contains('is-open'));
     }
   });
 
-  app.addEventListener('submit', async event => {
-    if (!event.target.matches('form')) return;
-    event.preventDefault();
-    if (status === 'sending' || status === 'success') return;
-    const data = Object.fromEntries(new FormData(event.target));
-    status = 'sending';
-    updateForm();
-    try {
-      const response = await fetch('./api/contact', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...data, lang})});
-      if (!response.ok) throw new Error('Submission failed');
-      status = 'success';
-      app.querySelector('form').reset();
-    } catch { status = 'error'; }
-    updateForm();
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') setNav(false);
   });
 
   updatePage(lang, lang !== 'pl');
