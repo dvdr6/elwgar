@@ -57,13 +57,13 @@
   }
 
   function updatePage(nextLang, replace = true) {
-    lang = nextLang;
-    if (replace) app.innerHTML = content[lang];
+    lang = nextLang === 'en' ? 'en' : 'pl';
+    if (replace && typeof content[lang] === 'string') app.innerHTML = content[lang];
     document.documentElement.lang = lang;
     document.title = messages[lang].meta.title;
     document.querySelector('meta[name="description"]').content = messages[lang].meta.description;
     app.querySelectorAll('[aria-label="Language / Język"] button').forEach(button => {
-      button.dataset.lang = button.textContent.toLowerCase();
+      button.dataset.lang = button.textContent.trim().toLowerCase();
     });
     const banner = app.querySelector('[role="dialog"]');
     banner.hidden = consent === 'accepted' || consent === 'declined';
@@ -90,7 +90,8 @@
       if (button.dataset.lang === lang) return;
       updatePage(button.dataset.lang);
       storage('localStorage', 'setItem', 'elwgar-lang', lang);
-      app.querySelector(`[data-lang="${lang}"]`).focus({preventScroll: true});
+      const target = app.querySelector(`[data-lang="${lang}"]`);
+      if (target) target.focus({ preventScroll: true });
     } else if (button.dataset.consent) {
       consent = button.dataset.consent;
       storage('localStorage', 'setItem', 'elwgar-consent', consent);
